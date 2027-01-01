@@ -1205,6 +1205,40 @@ body.no-scroll {
   border-top: 1px solid var(--border);
 }
 
+.abv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.abv-chips[hidden] {
+  display: none;
+}
+
+.abv-chip {
+  min-height: var(--tap-min);
+  padding: 4px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-sub);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.abv-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
 /* Rest bar at top of entry */
 .entry-rest-bar {
   display: flex;

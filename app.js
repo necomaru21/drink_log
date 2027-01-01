@@ -1006,7 +1006,8 @@
         volumeGroupId: null
       },
       customUnitId: 'unit_ml',
-      draftsByDrink: {}, // { [drinkTypeId]: { qtyByVolId: {}, idByVolId: {}, abvOverride: null, brand: '', note: '' } }
+      draftsByKey: {}, // { ["drinkTypeId::5.0"]: { drinkTypeId, abv, qtyByVolId: {}, idByVolId: {}, brand: '', note: '' } }
+      activeAbvByDrink: {}, // { [drinkTypeId]: 5.0 }
       customQty: 1,
       extraItems: [], // 手入力容量・別銘柄・削除済みマスタ由来のログ
       initialSnapshot: ''
@@ -1405,21 +1406,45 @@
   // 入力画面（日付固定・全画面シート）
   // =========================================================================
 
-  function createEmptyDraft() {
+  function makeDraftKey(drinkTypeId, abv) {
+    return String(drinkTypeId) + '::' + round1(abv).toFixed(1);
+  }
+
+  function createEmptyDraft(drinkTypeId, abv) {
     return {
+      drinkTypeId: String(drinkTypeId),
+      abv: round1(abv),
       qtyByVolId: {},
       idByVolId: {},
-      abvOverride: null,
       brand: '',
       note: ''
     };
   }
 
-  function getOrCreateDraft(drinkTypeId) {
-    if (!state.entry.draftsByDrink[drinkTypeId]) {
-      state.entry.draftsByDrink[drinkTypeId] = createEmptyDraft();
+  function getActiveAbv(dt) {
+    if (!dt) return 5.0;
+    const saved = state.entry.activeAbvByDrink[dt.id];
+    if (saved != null && Number.isFinite(Number(saved))) {
+      return round1(saved);
     }
-    return state.entry.draftsByDrink[drinkTypeId];
+    return dt.id === CUSTOM_DRINK_ID
+      ? (Number.isFinite(Number(state.entry.customDrink.defaultAbv)) ? round1(state.entry.customDrink.defaultAbv) : 5.0)
+      : round1(dt.defaultAbv);
+  }
+
+  function getOrCreateDraft(drinkTypeId, abv) {
+    const key = makeDraftKey(drinkTypeId, abv);
+    if (!state.entry.draftsByKey[key]) {
+      state.entry.draftsByKey[key] = createEmptyDraft(drinkTypeId, abv);
+    }
+    return state.entry.draftsByKey[key];
+  }
+
+  function getDraftQtyForDraft(draft) {
+    if (!draft) return 0;
+    return Object.keys(draft.qtyByVolId).reduce(function (sum, key) {
+      return sum + (Number(draft.qtyByVolId[key]) || 0);
+    }, 0);
   }
 
   function getActiveDrinkType() {
@@ -1444,11 +1469,50 @@
   }
 
   function getDraftTotalQty(drinkTypeId) {
-    const draft = state.entry.draftsByDrink[drinkTypeId];
-    if (!draft) return 0;
-    return Object.keys(draft.qtyByVolId).reduce(function (sum, key) {
-      return sum + (Number(draft.qtyByVolId[key]) || 0);
+    return Object.keys(state.entry.draftsByKey).reduce(function (sum, key) {
+      const draft = state.entry.draftsByKey[key];
+      if (!draft || draft.drinkTypeId !== drinkTypeId) return sum;
+      return sum + getDraftQtyForDraft(draft);
     }, 0);
+  }
+
+  function getAbvSummaryListForDrink(drinkTypeId, activeAbv) {
+    const totals = new Map();
+    const activeKey = round1(activeAbv).toFixed(1);
+    totals.set(activeKey, { abv: round1(activeAbv), qty: 0 });
+
+    Object.keys(state.entry.draftsByKey).forEach(function (key) {
+      const draft = state.entry.draftsByKey[key];
+      if (!draft || draft.drinkTypeId !== drinkTypeId) return;
+      const qty = getDraftQtyForDraft(draft);
+      if (qty <= 0) return;
+      const abvKey = round1(draft.abv).toFixed(1);
+      const cur = totals.get(abvKey) || { abv: round1(draft.abv), qty: 0 };
+      cur.qty += qty;
+      totals.set(abvKey, cur);
+    });
+
+    state.entry.extraItems.forEach(function (item) {
+      if (item.drinkTypeId !== drinkTypeId) return;
+      const abvKey = round1(item.abv).toFixed(1);
+      const cur = totals.get(abvKey) || { abv: round1(item.abv), qty: 0 };
+      cur.qty += Number(item.quantity) || 0;
+      totals.set(abvKey, cur);
+    });
+
+    if (totals.size < 2) {
+      return [];
+    }
+
+    return Array.from(totals.entries())
+      .sort(function (a, b) { return a[1].abv - b[1].abv; })
+      .map(function (entry) {
+        return {
+          abv: entry[1].abv,
+          qty: entry[1].qty,
+          isActive: entry[0] === activeKey
+        };
+      });
   }
 
   function getExtraCountForDrink(drinkTypeId) {
@@ -1459,10 +1523,11 @@
 
   function buildEntriesFromDrafts() {
     const entries = [];
-    Object.keys(state.entry.draftsByDrink).forEach(function (dtId) {
-      const draft = state.entry.draftsByDrink[dtId];
+    Object.keys(state.entry.draftsByKey).forEach(function (key) {
+      const draft = state.entry.draftsByKey[key];
       if (!draft) return;
 
+      const dtId = draft.drinkTypeId;
       const isCustom = dtId === CUSTOM_DRINK_ID;
       const dt = isCustom
         ? {
@@ -1477,7 +1542,7 @@
 
       if (!dt || !dt.volumeGroupId) return;
       const group = store.getVolumeGroupById(dt.volumeGroupId);
-      const abv = draft.abvOverride != null ? draft.abvOverride : dt.defaultAbv;
+      const abv = round1(draft.abv);
 
       Object.keys(draft.qtyByVolId).forEach(function (volId) {
         const qty = Number(draft.qtyByVolId[volId]) || 0;
@@ -1529,8 +1594,9 @@
 
   function hydrateEntryFromLogs(dateStr) {
     const logs = store.getLogsByDate(dateStr);
-    const draftsByDrink = {};
-    const profileByDrink = {};
+    const draftsByKey = {};
+    const activeAbvByDrink = {};
+    const memoProfileByKey = {};
     const extraItems = [];
     let firstDrinkTypeId = null;
 
@@ -1557,18 +1623,24 @@
         return;
       }
 
-      const logProfileKey = [round1(log.abv), String(log.brand || '').trim(), String(log.note || '').trim()].join('|');
-      if (!profileByDrink[dt.id]) {
-        profileByDrink[dt.id] = logProfileKey;
-        draftsByDrink[dt.id] = createEmptyDraft();
-        draftsByDrink[dt.id].abvOverride = round1(log.abv) === round1(dt.defaultAbv) ? null : round1(log.abv);
-        draftsByDrink[dt.id].brand = String(log.brand || '');
-        draftsByDrink[dt.id].note = String(log.note || '');
-        if (!firstDrinkTypeId) firstDrinkTypeId = dt.id;
+      const logAbv = round1(log.abv);
+      const draftKey = makeDraftKey(dt.id, logAbv);
+      const memoProfileKey = [String(log.brand || '').trim(), String(log.note || '').trim()].join('|');
+
+      if (activeAbvByDrink[dt.id] == null) {
+        activeAbvByDrink[dt.id] = logAbv;
+      }
+      if (!firstDrinkTypeId) firstDrinkTypeId = dt.id;
+
+      if (!memoProfileByKey[draftKey]) {
+        memoProfileByKey[draftKey] = memoProfileKey;
+        draftsByKey[draftKey] = createEmptyDraft(dt.id, logAbv);
+        draftsByKey[draftKey].brand = String(log.brand || '');
+        draftsByKey[draftKey].note = String(log.note || '');
       }
 
-      if (profileByDrink[dt.id] === logProfileKey) {
-        const draft = draftsByDrink[dt.id];
+      if (memoProfileByKey[draftKey] === memoProfileKey) {
+        const draft = draftsByKey[draftKey];
         draft.qtyByVolId[volItem.id] = (Number(draft.qtyByVolId[volItem.id]) || 0) + (Number(log.quantity) || 1);
         if (!draft.idByVolId[volItem.id]) {
           draft.idByVolId[volItem.id] = log.id;
@@ -1581,7 +1653,7 @@
           volumeId: log.volumeId,
           volumeLabel: log.volumeLabel,
           ml: log.ml,
-          abv: log.abv,
+          abv: logAbv,
           quantity: log.quantity,
           brand: log.brand || '',
           note: log.note || ''
@@ -1590,7 +1662,8 @@
     });
 
     return {
-      draftsByDrink: draftsByDrink,
+      draftsByKey: draftsByKey,
+      activeAbvByDrink: activeAbvByDrink,
       extraItems: extraItems,
       firstDrinkTypeId: firstDrinkTypeId
     };
@@ -1614,7 +1687,8 @@
       volumeGroupId: null
     };
     state.entry.customUnitId = store.getVolumeUnitById(state.entry.customUnitId).id;
-    state.entry.draftsByDrink = hydrated.draftsByDrink;
+    state.entry.draftsByKey = hydrated.draftsByKey;
+    state.entry.activeAbvByDrink = hydrated.activeAbvByDrink;
     state.entry.customQty = 1;
     state.entry.extraItems = hydrated.extraItems;
     state.entry.initialSnapshot = serializeEntriesSnapshot(getAllCurrentEntries());
@@ -1683,7 +1757,8 @@
   function syncDraftTextInputs() {
     const dt = getActiveDrinkType();
     if (!dt) return;
-    const draft = getOrCreateDraft(dt.id);
+    const activeAbv = getActiveAbv(dt);
+    const draft = getOrCreateDraft(dt.id, activeAbv);
     draft.brand = $('entry-brand-input').value;
     draft.note = $('entry-note-input').value;
   }
@@ -1695,9 +1770,41 @@
     }).join('');
   }
 
+  function renderAbvChips(dt, activeAbv) {
+    const chipsEl = $('entry-abv-chips');
+    if (!dt) {
+      chipsEl.hidden = true;
+      chipsEl.innerHTML = '';
+      return;
+    }
+
+    const list = getAbvSummaryListForDrink(dt.id, activeAbv);
+    if (list.length === 0) {
+      chipsEl.hidden = true;
+      chipsEl.innerHTML = '';
+      return;
+    }
+
+    chipsEl.hidden = false;
+    chipsEl.innerHTML = list.map(function (item) {
+      const badge = item.qty > 0 ? '<span class="chip-count-badge">' + item.qty + '</span>' : '';
+      return '<button type="button" class="abv-chip' + (item.isActive ? ' active' : '') + '" data-switch-abv="' + item.abv.toFixed(1) + '">'
+        + '<span>' + formatGrams(item.abv) + '%</span>' + badge
+        + '</button>';
+    }).join('');
+
+    chipsEl.querySelectorAll('[data-switch-abv]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        syncDraftTextInputs();
+        state.entry.activeAbvByDrink[dt.id] = round1(Number(btn.getAttribute('data-switch-abv')));
+        renderEntrySheet();
+      });
+    });
+  }
+
   function renderMemoHeader() {
     const dt = getActiveDrinkType();
-    const draft = dt ? getOrCreateDraft(dt.id) : null;
+    const draft = dt ? getOrCreateDraft(dt.id, getActiveAbv(dt)) : null;
     const brand = draft ? String(draft.brand || '').trim() : '';
     const note = draft ? String(draft.note || '').trim() : '';
 
@@ -1882,20 +1989,21 @@
     }
 
     if (dt) {
-      const draft = getOrCreateDraft(dt.id);
-      const effectiveAbv = isCustomDrink
-        ? (Number.isFinite(Number(state.entry.customDrink.defaultAbv)) ? round1(state.entry.customDrink.defaultAbv) : 5.0)
-        : (draft.abvOverride != null ? draft.abvOverride : dt.defaultAbv);
+      const effectiveAbv = getActiveAbv(dt);
+      const draft = getOrCreateDraft(dt.id, effectiveAbv);
+      const isOverridden = !isCustomDrink && round1(effectiveAbv) !== round1(dt.defaultAbv);
 
       // 度数表示
       $('entry-abv-display').textContent = formatGrams(effectiveAbv) + '%';
-      $('entry-abv-override-mark').hidden = isCustomDrink || draft.abvOverride == null;
+      $('entry-abv-override-mark').hidden = !isOverridden;
       $('entry-abv-panel').hidden = !state.entry.abvPanelOpen;
       $('entry-abv-toggle-btn').textContent = state.entry.abvPanelOpen ? '閉じる' : '変更';
-      $('entry-abv-reset-btn').hidden = isCustomDrink;
+      $('entry-abv-reset-btn').hidden = !isOverridden;
       if (document.activeElement !== $('entry-abv-input')) {
         $('entry-abv-input').value = formatGrams(effectiveAbv);
       }
+
+      renderAbvChips(dt, effectiveAbv);
 
       // 新規酒種時の容量グループ選択ボックス
       const customGroupBox = $('entry-custom-group-box');
@@ -1918,9 +2026,13 @@
             const gid = btn.getAttribute('data-custom-group-id');
             if (state.entry.customDrink.volumeGroupId !== gid) {
               state.entry.customDrink.volumeGroupId = gid;
-              const customDraft = getOrCreateDraft(CUSTOM_DRINK_ID);
-              customDraft.qtyByVolId = {};
-              customDraft.idByVolId = {};
+              Object.keys(state.entry.draftsByKey).forEach(function (key) {
+                const d = state.entry.draftsByKey[key];
+                if (d && d.drinkTypeId === CUSTOM_DRINK_ID) {
+                  d.qtyByVolId = {};
+                  d.idByVolId = {};
+                }
+              });
               state.entry.volumesExpanded = false;
               renderEntrySheet();
             }
@@ -2067,11 +2179,10 @@
       showToast('先に容量グループを選択してください。', 'error');
       return;
     }
-    const draft = getOrCreateDraft(dt.id);
+    const abv = getActiveAbv(dt);
+    const draftKey = makeDraftKey(dt.id, abv);
+    const draft = getOrCreateDraft(dt.id, abv);
     const group = store.getVolumeGroupById(dt.volumeGroupId);
-    const abv = dt.id === CUSTOM_DRINK_ID
-      ? (Number.isFinite(Number(state.entry.customDrink.defaultAbv)) ? round1(state.entry.customDrink.defaultAbv) : 5.0)
-      : (draft.abvOverride != null ? draft.abvOverride : dt.defaultAbv);
 
     const added = [];
     Object.keys(draft.qtyByVolId).forEach(function (volId) {
@@ -2100,7 +2211,7 @@
     }
 
     state.entry.extraItems = state.entry.extraItems.concat(added);
-    state.entry.draftsByDrink[dt.id] = createEmptyDraft();
+    state.entry.draftsByKey[draftKey] = createEmptyDraft(dt.id, abv);
     state.entry.abvPanelOpen = false;
     state.entry.memoPanelOpen = false;
     $('entry-brand-input').value = '';
@@ -2129,10 +2240,8 @@
       return;
     }
     const volumeLabel = formatCustomVolumeLabel(amount, unit);
-    const draft = getOrCreateDraft(dt.id);
-    const abv = dt.id === CUSTOM_DRINK_ID
-      ? (Number.isFinite(Number(state.entry.customDrink.defaultAbv)) ? round1(state.entry.customDrink.defaultAbv) : 5.0)
-      : (draft.abvOverride != null ? draft.abvOverride : dt.defaultAbv);
+    const abv = getActiveAbv(dt);
+    const draft = getOrCreateDraft(dt.id, abv);
 
     // ここではマスタに書き込まず、仮項目として追加する（「登録」押下時に確定登録）
     state.entry.extraItems.push({
@@ -2163,8 +2272,8 @@
     if (all.length === 0 && !hasUnsavedEntryChanges()) return;
 
     // 手入力酒種が1件以上含まれていれば、登録時に酒種名・グループを検証してマスタへ確定登録する
-    const hasCustomDrink = all.some(function (e) { return e.drinkTypeId === CUSTOM_DRINK_ID; });
-    if (hasCustomDrink) {
+    const firstCustomEntry = all.find(function (e) { return e.drinkTypeId === CUSTOM_DRINK_ID; });
+    if (firstCustomEntry) {
       const customName = String(state.entry.customDrink.name || '').trim();
       const customGroupId = state.entry.customDrink.volumeGroupId;
       if (!customName) {
@@ -2176,7 +2285,7 @@
         showToast('新しい酒種の容量グループを選択してください。', 'error');
         return;
       }
-      const createdDrink = store.ensureDrinkType(customName, state.entry.customDrink.defaultAbv, customGroupId);
+      const createdDrink = store.ensureDrinkType(customName, firstCustomEntry.abv, customGroupId);
       all.forEach(function (entry) {
         if (entry.drinkTypeId === CUSTOM_DRINK_ID) {
           entry.drinkTypeId = createdDrink.id;
@@ -2203,7 +2312,8 @@
     const count = store.replaceDayLogs(state.entry.dateStr, all);
     state.entry.isOpen = false;
     state.entry.extraItems = [];
-    state.entry.draftsByDrink = {};
+    state.entry.draftsByKey = {};
+    state.entry.activeAbvByDrink = {};
     state.entry.abvPanelOpen = false;
     state.entry.memoPanelOpen = false;
     state.entry.drinksExpanded = false;
@@ -2771,25 +2881,21 @@
       if (!dt) return;
       const val = Number($('entry-abv-input').value);
       if (!Number.isFinite(val) || val < 0 || val > 96) return;
-      if (dt.id === CUSTOM_DRINK_ID) {
-        state.entry.customDrink.defaultAbv = round1(val);
-        $('entry-abv-display').textContent = formatGrams(val) + '%';
-        $('entry-abv-override-mark').hidden = true;
-      } else {
-        const draft = getOrCreateDraft(dt.id);
-        draft.abvOverride = round1(val) === round1(dt.defaultAbv) ? null : round1(val);
-        $('entry-abv-display').textContent = formatGrams(val) + '%';
-        $('entry-abv-override-mark').hidden = draft.abvOverride == null;
+      const nextAbv = round1(val);
+      // 入力中の度数変更前に、変更前度数の銘柄・メモを保存する
+      syncDraftTextInputs();
+      state.entry.activeAbvByDrink[dt.id] = nextAbv;
+      if (dt.id === CUSTOM_DRINK_ID && getDraftTotalQty(CUSTOM_DRINK_ID) === 0) {
+        state.entry.customDrink.defaultAbv = nextAbv;
       }
-      renderEntryFooter();
+      renderEntrySheet();
     });
 
     $('entry-abv-reset-btn').addEventListener('click', function () {
       const dt = getActiveDrinkType();
       if (!dt || dt.id === CUSTOM_DRINK_ID) return;
-      const draft = getOrCreateDraft(dt.id);
-      draft.abvOverride = null;
-      $('entry-abv-input').value = formatGrams(dt.defaultAbv);
+      syncDraftTextInputs();
+      state.entry.activeAbvByDrink[dt.id] = round1(dt.defaultAbv);
       renderEntrySheet();
     });
 
