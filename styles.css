@@ -475,7 +475,7 @@ body.no-scroll {
 }
 
 .nav-btn {
-  min-height: 56px;
+  min-height: 50px;
   border: 0;
   background: transparent;
   color: var(--text-subtle);
@@ -1567,4 +1567,182 @@ body.no-scroll {
 
 .toast.is-ok {
   background: var(--rest);
+}
+
+/* カレンダー画面: スマホ縦1画面に収める */
+.app-shell.is-calendar-view {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-shell.is-calendar-view .app-header {
+  padding: 6px 12px;
+  flex-shrink: 0;
+}
+
+.app-shell.is-calendar-view .app-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 10px calc(58px + env(safe-area-inset-bottom));
+}
+
+.app-shell.is-calendar-view #view-calendar.active {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.app-shell.is-calendar-view .summary-grid {
+  gap: 6px;
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
+.app-shell.is-calendar-view .summary-card {
+  padding: 6px 6px;
+  gap: 1px;
+}
+
+.app-shell.is-calendar-view .summary-label {
+  font-size: 10px;
+}
+
+.app-shell.is-calendar-view .summary-value strong {
+  font-size: 17px;
+}
+
+.app-shell.is-calendar-view .summary-card-wide {
+  padding: 6px 10px;
+  gap: 4px;
+}
+
+.app-shell.is-calendar-view .summary-value-inline {
+  font-size: 12px;
+}
+
+.app-shell.is-calendar-view .summary-value-inline strong {
+  font-size: 14px;
+}
+
+.app-shell.is-calendar-view .progress-track {
+  height: 6px;
+}
+
+.app-shell.is-calendar-view .calendar-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 6px 8px;
+}
+
+.app-shell.is-calendar-view .calendar-nav {
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+
+.app-shell.is-calendar-view .weekday-row {
+  margin-bottom: 3px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.app-shell.is-calendar-view .calendar-grid {
+  flex: 1;
+  min-height: 0;
+  max-height: 430px;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.app-shell.is-calendar-view .cal-cell {
+  min-height: 0;
+  height: 100%;
+  padding: 2px 1px;
+  justify-content: center;
+  gap: 2px;
+}
+
+.app-shell.is-calendar-view .cal-day-num {
+  font-size: 12px;
+}
+
+.app-shell.is-calendar-view .cal-badge {
+  font-size: 10px;
+}
+
+.app-shell.is-calendar-view .cal-badge-rest {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+
+.app-shell.is-calendar-view .calendar-legend {
+  margin-top: 6px;
+  font-size: 10px;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-height: 640px) {
+  .app-shell.is-calendar-view .app-header {
+    padding: 4px 10px;
+  }
+
+  .app-shell.is-calendar-view .app-main {
+    padding: 4px 8px calc(52px + env(safe-area-inset-bottom));
+  }
+
+  .app-shell.is-calendar-view #view-calendar.active {
+    gap: 4px;
+  }
+
+  .app-shell.is-calendar-view .summary-grid {
+    gap: 4px;
+  }
+
+  .app-shell.is-calendar-view .summary-card {
+    padding: 4px 4px;
+  }
+
+  .app-shell.is-calendar-view .summary-card-wide {
+    padding: 4px 8px;
+    gap: 3px;
+  }
+
+  .app-shell.is-calendar-view .summary-value strong {
+    font-size: 15px;
+  }
+
+  .app-shell.is-calendar-view .calendar-card {
+    padding: 4px 5px 6px;
+  }
+
+  .app-shell.is-calendar-view .calendar-nav {
+    margin-bottom: 2px;
+  }
+
+  .app-shell.is-calendar-view .calendar-nav .icon-btn {
+    min-width: 38px;
+    min-height: 38px;
+    font-size: 20px;
+  }
+
+  .app-shell.is-calendar-view .calendar-month-label {
+    font-size: 15px;
+  }
+
+  .app-shell.is-calendar-view .calendar-legend {
+    margin-top: 4px;
+    gap: 6px;
+  }
+
+  .nav-btn {
+    min-height: 46px;
+  }
 }

@@ -1293,6 +1293,11 @@
     };
     $('header-view-title').textContent = titleMap[state.activeTab];
 
+    const shell = document.querySelector('.app-shell');
+    if (shell) {
+      shell.classList.toggle('is-calendar-view', state.activeTab === 'calendar');
+    }
+
     valid.forEach(function (name) {
       const sec = $('view-' + name);
       const isCurrent = name === state.activeTab;
