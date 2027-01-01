@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e40af">
+  <title>🍶飲酒ログ</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="header-titles">
+        <span class="app-brand">🍶飲酒ログ</span>
+        <h1 id="header-view-title" class="header-title">カレンダー</h1>
+      </div>
+      <button type="button" id="sync-status-btn" class="sync-badge" aria-label="同期状態を表示">
+        <span id="sync-status-dot" class="sync-dot" aria-hidden="true"></span>
+        <span id="sync-status-text">ローカル</span>
+      </button>
+    </header>
+
+    <main class="app-main">
+      <!-- カレンダー画面（初期画面） -->
+      <section id="view-calendar" class="view active" aria-label="カレンダー">
+        <div class="summary-grid">
+          <div class="summary-card">
+            <span class="summary-label">今月合計</span>
+            <span class="summary-value"><strong id="summary-month-g">0</strong><small>g</small></span>
+          </div>
+          <div class="summary-card summary-card-rest">
+            <span class="summary-label">今月休肝日</span>
+            <span class="summary-value"><strong id="summary-month-rest">0</strong><small>日</small></span>
+          </div>
+          <div class="summary-card summary-card-rest">
+            <span class="summary-label">連続休肝日</span>
+            <span class="summary-value"><strong id="summary-streak">0</strong><small>日</small></span>
+          </div>
+          <div class="summary-card summary-card-wide">
+            <div class="summary-wide-head">
+              <span class="summary-label">直近7日間</span>
+              <span class="summary-value-inline">
+                <strong id="summary-7d-g">0</strong>g / 目標 <span id="summary-target-g">140</span>g
+              </span>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div id="summary-7d-bar" class="progress-fill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card calendar-card">
+          <div class="calendar-nav">
+            <button type="button" id="cal-prev-btn" class="icon-btn" aria-label="前の月">‹</button>
+            <div class="calendar-month-group">
+              <h2 id="cal-month-label" class="calendar-month-label">2027年1月</h2>
+              <button type="button" id="cal-today-btn" class="btn-link">今日</button>
+            </div>
+            <button type="button" id="cal-next-btn" class="icon-btn" aria-label="次の月">›</button>
+          </div>
+
+          <div class="weekday-row" aria-hidden="true">
+            <span class="sun">日</span>
+            <span>月</span>
+            <span>火</span>
+            <span>水</span>
+            <span>木</span>
+            <span>金</span>
+            <span class="sat">土</span>
+          </div>
+
+          <div id="calendar-grid" class="calendar-grid" role="grid" aria-label="月次カレンダー"></div>
+
+          <div class="calendar-legend" aria-hidden="true">
+            <span class="legend-item"><span class="legend-swatch swatch-rest"></span>休肝日</span>
+            <span class="legend-item"><span class="legend-swatch swatch-low"></span>〜20g</span>
+            <span class="legend-item"><span class="legend-swatch swatch-mid"></span>20〜40g</span>
+            <span class="legend-item"><span class="legend-swatch swatch-high"></span>40g超</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 銘柄メモ画面 -->
+      <section id="view-notes" class="view" aria-label="銘柄メモ" hidden>
+        <div class="card filter-card">
+          <label class="sr-only" for="notes-search">銘柄・コメントを検索</label>
+          <div class="search-row">
+            <input type="search" id="notes-search" class="text-input" placeholder="銘柄・味コメント・酒種で検索" autocomplete="off">
+            <button type="button" id="notes-search-clear" class="btn-secondary btn-compact" hidden>クリア</button>
+          </div>
+          <div id="notes-drink-filter" class="chip-scroll" role="group" aria-label="酒種で絞り込み"></div>
+        </div>
+        <div id="notes-count" class="section-meta"></div>
+        <div id="notes-list" class="notes-list"></div>
+      </section>
+
+      <!-- 設定画面 -->
+      <section id="view-settings" class="view" aria-label="設定" hidden>
+        <!-- Googleドライブ同期（GAS連携） -->
+        <div class="card settings-card">
+          <div class="card-head">
+            <h2 class="card-title">Googleドライブ同期（GAS）</h2>
+            <span id="settings-sync-state" class="pill pill-muted">未設定</span>
+          </div>
+          <p class="field-hint">URLとトークンはこの端末の localStorage にのみ保存されます。</p>
+
+          <form id="gas-config-form" class="form-stack">
+            <label class="field-label">
+              <span>GAS WebアプリURL</span>
+              <input type="url" id="gas-url-input" class="text-input" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" spellcheck="false">
+            </label>
+            <label class="field-label">
+              <span>シークレットトークン（API_TOKEN）</span>
+              <div class="input-with-btn">
+                <input type="password" id="gas-token-input" class="text-input" placeholder="GAS側と同じトークン" autocomplete="off" spellcheck="false">
+                <button type="button" id="gas-token-toggle" class="btn-secondary btn-compact">表示</button>
+              </div>
+            </label>
+            <label class="toggle-row">
+              <span>登録・休肝日変更時に自動送信</span>
+              <input type="checkbox" id="gas-autosync-toggle" class="toggle-input">
+            </label>
+            <div class="btn-row">
+              <button type="submit" id="gas-save-config-btn" class="btn-primary">接続設定を保存</button>
+              <button type="button" id="gas-clear-config-btn" class="btn-secondary">解除</button>
+            </div>
+          </form>
+
+          <div class="sync-actions">
+            <button type="button" id="sync-ping-btn" class="btn-secondary">接続テスト</button>
+            <button type="button" id="sync-pull-btn" class="btn-secondary">取得</button>
+            <button type="button" id="sync-push-btn" class="btn-secondary">送信</button>
+            <button type="button" id="sync-backup-btn" class="btn-secondary">バックアップ送信</button>
+          </div>
+          <div id="sync-last-info" class="sync-meta">最終同期: なし</div>
+        </div>
+
+        <!-- 目標・表示設定 -->
+        <div class="card settings-card">
+          <h2 class="card-title">目標・表示</h2>
+          <div class="form-stack">
+            <label class="field-label">
+              <span>週間目標 純アルコール量 (g)</span>
+              <div class="input-with-btn">
+                <input type="number" id="setting-weekly-target" class="text-input" min="10" max="1000" step="10" inputmode="numeric">
+                <button type="button" id="setting-target-save-btn" class="btn-primary btn-compact">保存</button>
+              </div>
+            </label>
+            <label class="toggle-row">
+              <span>酒種・容量を出現頻度順に自動ソート</span>
+              <input type="checkbox" id="setting-sort-freq" class="toggle-input">
+            </label>
+          </div>
+        </div>
+
+        <!-- 酒種マスタ -->
+        <div class="card settings-card">
+          <h2 class="card-title">酒種マスタ</h2>
+          <form id="add-drink-form" class="form-stack">
+            <div class="inline-grid-2">
+              <label class="field-label">
+                <span>酒種名</span>
+                <input type="text" id="new-drink-name" class="text-input" placeholder="例: クラフトビール" required>
+              </label>
+              <label class="field-label">
+                <span>既定度数 (%)</span>
+                <input type="number" id="new-drink-abv" class="text-input" min="0" max="96" step="0.1" value="5.0" inputmode="decimal" required>
+              </label>
+            </div>
+            <div class="input-with-btn">
+              <select id="new-drink-group" class="select-input" aria-label="容量グループ"></select>
+              <button type="submit" class="btn-primary btn-compact">追加</button>
+            </div>
+          </form>
+          <div id="master-drink-list" class="master-list"></div>
+        </div>
+
+        <!-- 単位マスタ -->
+        <div class="card settings-card">
+          <h2 class="card-title">単位マスタ</h2>
+          <p class="field-hint">容量の手入力や追加時に選べる単位と、1単位あたりのml換算値を管理します。</p>
+          <form id="add-unit-form" class="form-stack">
+            <div class="inline-grid-2">
+              <label class="field-label">
+                <span>単位名</span>
+                <input type="text" id="new-unit-name" class="text-input" placeholder="例: 合 / pint" required>
+              </label>
+              <label class="field-label">
+                <span>1単位あたり (ml)</span>
+                <input type="number" id="new-unit-ml" class="text-input" min="0.1" max="10000" step="0.1" inputmode="decimal" required>
+              </label>
+            </div>
+            <button type="submit" class="btn-primary btn-block">単位を追加</button>
+          </form>
+          <div id="master-unit-list" class="master-list"></div>
+        </div>
+
+        <!-- 容量グループ・容量マスタ -->
+        <div class="card settings-card">
+          <h2 class="card-title">容量グループ・容量マスタ</h2>
+          <form id="add-group-form" class="input-with-btn">
+            <input type="text" id="new-group-name" class="text-input" placeholder="新しい容量グループ名" required>
+            <button type="submit" class="btn-primary btn-compact">グループ追加</button>
+          </form>
+          <div id="master-group-list" class="group-master-list"></div>
+        </div>
+
+        <!-- データ入出力 -->
+        <div class="card settings-card">
+          <h2 class="card-title">データ入出力</h2>
+          <div class="btn-grid-2">
+            <button type="button" id="export-json-btn" class="btn-secondary">JSON書き出し</button>
+            <button type="button" id="import-json-btn" class="btn-secondary">JSON読み込み</button>
+            <button type="button" id="export-csv-btn" class="btn-secondary">CSV書き出し</button>
+            <button type="button" id="reset-data-btn" class="btn-danger-outline">データ初期化</button>
+          </div>
+          <input type="file" id="import-json-file" accept=".json,application/json" hidden>
+          <p class="field-hint">JSONにはURL・トークンは含まれません。過去ログの度数・容量はスナップショット保存されます。</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- 固定ボトムナビゲーション -->
+    <nav class="bottom-nav" aria-label="メインナビゲーション">
+      <button type="button" class="nav-btn active" data-tab="calendar" aria-current="page">
+        <span class="nav-label">カレンダー</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="notes">
+        <span class="nav-label">銘柄メモ</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="settings">
+        <span class="nav-label">設定</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- 入力画面（日付固定・全画面シート） -->
+  <div id="sheet-entry" class="entry-overlay" role="dialog" aria-modal="true" aria-labelledby="entry-date-title" hidden>
+    <header class="entry-header">
+      <div class="entry-date-box">
+        <span class="entry-date-caption">入力対象日</span>
+        <h2 id="entry-date-title" class="entry-date-title">1月1日（金）の記録</h2>
+        <div id="entry-date-total" class="entry-date-total">合計: 0g</div>
+      </div>
+      <button type="button" id="entry-close-btn" class="btn-secondary btn-compact">閉じる</button>
+    </header>
+
+    <div class="entry-body">
+      <div class="entry-rest-bar">
+        <button type="button" id="entry-toggle-rest-btn" class="btn-rest btn-block">休肝日にする</button>
+      </div>
+
+      <!-- 1. 酒種選択（上段） -->
+      <section class="entry-section" aria-label="酒種選択">
+        <div class="section-head">
+          <h3 class="section-title">1. 酒種</h3>
+          <span id="entry-sort-hint" class="section-sub">頻度順</span>
+        </div>
+        <div id="entry-drink-chips" class="chip-grid"></div>
+        <button type="button" id="entry-drink-expand-btn" class="btn-link entry-expand-btn" hidden></button>
+        <div id="entry-custom-drink-panel" class="custom-drink-panel" hidden>
+          <label class="field-label">
+            <span>新しい酒種名</span>
+            <input type="text" id="entry-custom-drink-name" class="text-input" autocomplete="off">
+          </label>
+          <p class="field-hint">「登録」を押すと酒種マスタにも自動追加されます。</p>
+        </div>
+      </section>
+
+      <!-- 度数オーバーライド（折りたたみ） -->
+      <section class="entry-section abv-section" aria-label="アルコール度数">
+        <div class="abv-bar">
+          <span class="abv-current">度数 <strong id="entry-abv-display">5.0%</strong><span id="entry-abv-override-mark" class="override-badge" hidden>一時変更中</span></span>
+          <button type="button" id="entry-abv-toggle-btn" class="btn-secondary btn-compact">変更</button>
+        </div>
+        <div id="entry-abv-panel" class="abv-panel" hidden>
+          <label class="field-label-inline" for="entry-abv-input">この入力のみ度数(%)</label>
+          <div class="input-with-btn">
+            <input type="number" id="entry-abv-input" class="text-input" min="0" max="96" step="0.1" inputmode="decimal">
+            <button type="button" id="entry-abv-reset-btn" class="btn-secondary btn-compact">既定値に戻す</button>
+          </div>
+          <p class="field-hint">マスタの既定度数は変更されません。</p>
+        </div>
+      </section>
+
+      <!-- 2. 容量選択・数量バッチ入力（下段） -->
+      <section class="entry-section" aria-label="容量と数量">
+        <div class="section-head">
+          <h3 class="section-title">2. 容量・数量</h3>
+          <span id="entry-volume-group-name" class="section-sub"></span>
+        </div>
+
+        <div id="entry-custom-group-box" class="custom-group-box" hidden>
+          <div class="custom-group-title">容量グループを選択</div>
+          <div id="entry-custom-group-chips" class="chip-grid"></div>
+        </div>
+
+        <div id="entry-volume-list" class="volume-list"></div>
+        <button type="button" id="entry-volume-expand-btn" class="btn-link entry-expand-btn" hidden></button>
+
+        <div id="entry-custom-volume-box" class="custom-volume-box">
+          <div class="custom-volume-title">その他（容量手入力）</div>
+          <div class="custom-volume-inputs">
+            <label class="custom-amount-wrap">
+              <span class="sr-only">容量数値</span>
+              <input type="number" id="custom-volume-amount" class="text-input" min="0.1" max="10000" step="any" inputmode="decimal">
+            </label>
+            <select id="custom-volume-unit" class="select-input custom-unit-select" aria-label="単位"></select>
+            <span id="custom-volume-ml-preview" class="custom-ml-preview" hidden></span>
+          </div>
+          <div class="custom-volume-row">
+            <div class="stepper">
+              <button type="button" id="custom-qty-minus" class="stepper-btn" aria-label="その他数量を減らす">−</button>
+              <span id="custom-qty-value" class="stepper-val">1</span>
+              <button type="button" id="custom-qty-plus" class="stepper-btn" aria-label="その他数量を増やす">+</button>
+            </div>
+            <button type="button" id="custom-volume-add-btn" class="btn-secondary btn-compact">追加</button>
+          </div>
+        </div>
+
+        <div id="entry-extra-section" class="extra-items-box" hidden>
+          <div class="extra-items-head">
+            <span class="extra-items-title">手入力・別銘柄</span>
+            <button type="button" id="entry-clear-extra-btn" class="btn-link">すべて削除</button>
+          </div>
+          <div id="entry-extra-list" class="extra-items-list"></div>
+        </div>
+      </section>
+
+      <!-- 3. 銘柄・味メモ（折りたたみ・任意） -->
+      <section class="entry-section memo-section" aria-label="銘柄とコメント">
+        <div id="entry-memo-bar" class="memo-bar" role="button" tabindex="0" aria-expanded="false" aria-controls="entry-memo-panel">
+          <span class="memo-bar-left">
+            <span class="memo-title">3. 銘柄・味メモ</span>
+            <span id="entry-memo-summary" class="memo-summary"></span>
+          </span>
+          <button type="button" id="entry-memo-toggle-btn" class="btn-secondary btn-compact">入力</button>
+        </div>
+        <div id="entry-memo-panel" class="memo-panel" hidden>
+          <div class="form-stack">
+            <label class="field-label">
+              <span>銘柄名</span>
+              <input type="text" id="entry-brand-input" class="text-input" list="brand-suggestions" autocomplete="off">
+            </label>
+            <datalist id="brand-suggestions"></datalist>
+            <label class="field-label">
+              <span>味・香りのコメント</span>
+              <textarea id="entry-note-input" class="textarea-input" rows="2"></textarea>
+            </label>
+            <button type="button" id="entry-stage-btn" class="btn-secondary btn-block">別銘柄として追加</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="entry-footer">
+      <div class="entry-footer-summary">
+        <span id="entry-batch-count">0件</span>
+        <strong id="entry-batch-grams">0g</strong>
+      </div>
+      <button type="button" id="entry-submit-btn" class="btn-primary entry-submit-btn" disabled>登録</button>
+    </footer>
+  </div>
+
+  <!-- 汎用モーダル（確認・編集） -->
+  <div id="modal-overlay" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title" class="modal-title">確認</h3>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
